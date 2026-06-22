@@ -5,138 +5,160 @@ import { TokenWithbalance } from "../api/hooks/useTokens";
 import { PrimaryButton } from "./Button";
 import axios from "axios";
 
-export function Swap({ publicKey, tokenBalances }: {
+interface SwapProps {
     publicKey: string;
     tokenBalances: {
-        totalBalance: number,
-        tokens: TokenWithbalance[]
+        totalBalance: number;
+        tokens: TokenWithbalance[];
     } | null;
-}) {
-    const [baseAsset, setBaseAsset] = useState(SUPPORTED_TOKENS[0])
-    const [quoteAsset, setQuoteAsset] = useState(SUPPORTED_TOKENS[1])
+}
+
+export function Swap({ publicKey, tokenBalances }: SwapProps) {
+    const [baseAsset, setBaseAsset] = useState(SUPPORTED_TOKENS[0]);
+    const [quoteAsset, setQuoteAsset] = useState(SUPPORTED_TOKENS[1]);
     const [baseAmount, setBaseAmount] = useState<string>();
     const [quoteAmount, setQuoteAmount] = useState<string>();
     const [fetchingQuote, setFetchingQuote] = useState(false);
     const [quoteResponse, setQuoteResponse] = useState(null);
 
-    // TODO: Use async useEffects that u can cancel
-    // Use debouncing
     useEffect(() => {
-        if (!baseAmount) {
-            return;
-        }
+        if (!baseAmount) return;
+        
         setFetchingQuote(true);
-        axios.get(`https://quote-api.jup.ag/v6/quote?inputMint=${baseAsset.mint}&outputMint=${quoteAsset.mint}&amount=${Number(baseAmount) * (10 ** baseAsset.decimals)}&slippageBps=50`)
+        const amount = Number(baseAmount) * (10 ** baseAsset.decimals);
+        
+        axios
+            .get(`https://quote-api.jup.ag/v6/quote?inputMint=${baseAsset.mint}&outputMint=${quoteAsset.mint}&amount=${amount}&slippageBps=50`)
             .then(res => {
-                setQuoteAmount((Number(res.data.outAmount) / Number(10 ** quoteAsset.decimals)).toString())
-                setFetchingQuote(false);
+                const output = (Number(res.data.outAmount) / (10 ** quoteAsset.decimals)).toString();
+                setQuoteAmount(output);
                 setQuoteResponse(res.data);
             })
+            .finally(() => setFetchingQuote(false));
+    }, [baseAsset, quoteAsset, baseAmount]);
 
-    }, [baseAsset, quoteAsset, baseAmount])
+    const swapTokens = () => {
+        const temp = baseAsset;
+        setBaseAsset(quoteAsset);
+        setQuoteAsset(temp);
+    };
 
-    return <div className="p-12 bg-slate-50">
-        <div className="text-2xl font-bold pb-4">
-            Swap Tokens
-        </div>
-         <SwapInputRow 
-            amount={baseAmount} 
-            onAmountChange={(value: string) => {
-                setBaseAmount(value);
-            }}
-            onSelect={(asset) => {
-                setBaseAsset(asset)
-            }} 
-            selectedToken={baseAsset} 
-            title={"You pay:"} 
-            topBorderEnabled={true} 
-            bottomBorderEnabled={false} 
-            subtitle={<div className="text-slate-500 pt-1 text-sm pl-1 flex">
-                <div className="font-normal pr-1">
-                    Current Balance:
-                </div>
-                <div className="font-semibold">
-                    {tokenBalances?.tokens.find(x => x.name === baseAsset.name)?.balance} {baseAsset.name}
-                </div>
-            </div>}
-        />
-        
-         <div className="flex justify-center">
-            <div onClick={() => {
-                let baseAssetTemp = baseAsset;
-                setBaseAsset(quoteAsset);
-                setQuoteAsset(baseAssetTemp);
-            }} className="cursor-pointer rounded-full w-10 h-10 border absolute mt-[-20px] bg-white flex justify-center pt-2">
-                <SwapIcon />
+    const handleSwap = async () => {
+        try {
+            const res = await axios.post("/api/swap", { quoteResponse });
+            alert(res.data.txnId ? "Swap completed!" : "Swap failed");
+        } catch (e) {
+            alert("Error sending transaction");
+        }
+    };
+
+    const baseBalance = tokenBalances?.tokens.find(t => t.name === baseAsset.name)?.balance;
+
+    return (
+        <div className="p-12 bg-slate-50">
+            <h2 className="text-2xl font-bold pb-4">Swap Tokens</h2>
+            
+            <SwapInputRow
+                title="You pay:"
+                amount={baseAmount}
+                onAmountChange={setBaseAmount}
+                selectedToken={baseAsset}
+                onSelect={setBaseAsset}
+                topBorder
+                subtitle={`Balance: ${baseBalance || 0} ${baseAsset.name}`}
+            />
+            
+            <div className="flex justify-center">
+                <button
+                    onClick={swapTokens}
+                    className="cursor-pointer rounded-full w-10 h-10 border absolute mt-[-20px] bg-white flex justify-center pt-2"
+                >
+                    <SwapIcon />
+                </button>
+            </div>
+            
+            <SwapInputRow
+                title="You receive"
+                amount={quoteAmount}
+                selectedToken={quoteAsset}
+                onSelect={setQuoteAsset}
+                disabled
+                loading={fetchingQuote}
+                bottomBorder
+            />
+            
+            <div className="flex justify-end pt-4">
+                <PrimaryButton onClick={handleSwap}>Swap</PrimaryButton>
             </div>
         </div>
- 
-        <SwapInputRow inputLoading={fetchingQuote} inputDisabled={true} amount={quoteAmount} onSelect={(asset) => {
-            setQuoteAsset(asset)
-         }} selectedToken={quoteAsset} title={"You receive"}  topBorderEnabled={false} bottomBorderEnabled={true} />
-
-         <div className="flex justify-end pt-4">
-            <PrimaryButton onClick={async () => {
-                // trigger swap
-                try {
-                    const res = await axios.post("/api/swap", { 
-                        quoteResponse
-                    })
-                    if (res.data.txnId) {
-                        alert("Swap done!");
-                    }
-                } catch(e) {
-                    alert("Error while sending a txn")
-                }
-            }}>Swap</PrimaryButton>
-        </div>
-    </div>
+    );
 }
 
-function SwapInputRow({onSelect, amount, onAmountChange, selectedToken, title, subtitle, topBorderEnabled, bottomBorderEnabled, inputDisabled, inputLoading}: {
-    onSelect: (asset: TokenDetails) => void;
-    selectedToken: TokenDetails;
+interface SwapInputRowProps {
     title: string;
-    subtitle?: ReactNode;
-    topBorderEnabled: boolean;
-    bottomBorderEnabled: boolean;
+    selectedToken: TokenDetails;
+    onSelect: (asset: TokenDetails) => void;
     amount?: string;
     onAmountChange?: (value: string) => void;
-    inputDisabled?: boolean;
-    inputLoading?: boolean;
-}) {
-    return <div className={`border flex justify-between p-6 ${topBorderEnabled ? "rounded-t-xl" : ""} ${bottomBorderEnabled ? "rounded-b-xl" : ""}`}>
-        <div>
-            <div className="text-xs font-semibold mb-1">
-                {title}
-            </div>
-            <AssetSelector selectedToken={selectedToken} onSelect={onSelect} />
-            {subtitle}
-        </div>
-        <div>
-            <input disabled={inputDisabled} onChange={(e) => {
-                onAmountChange?.(e.target.value);
-            }} placeholder="0" type="text" className="bg-slate-50 p-6 outline-none text-4xl" dir="rtl" value={inputLoading ? "Loading" : amount}></input>
-        </div>
-    </div>
+    disabled?: boolean;
+    loading?: boolean;
+    subtitle?: string;
+    topBorder?: boolean;
+    bottomBorder?: boolean;
 }
 
-function AssetSelector({selectedToken, onSelect}: {
-    selectedToken: TokenDetails;
-    onSelect: (asset: TokenDetails) => void;
-}) {
-    return <div className="w-24">
-        <select onChange={(e) => {
-            const selectedToken = SUPPORTED_TOKENS.find(x => x.name === e.target.value);
-            if (selectedToken) {
-                onSelect(selectedToken);
-            }
-        }} id="countries" className="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5">
-            {SUPPORTED_TOKENS.map(token => <option key={token.name} selected={selectedToken.name == token.name}>
-                {token.name}
-            </option>)}
+function SwapInputRow({
+    title,
+    selectedToken,
+    onSelect,
+    amount,
+    onAmountChange,
+    disabled,
+    loading,
+    subtitle,
+    topBorder,
+    bottomBorder,
+}: SwapInputRowProps) {
+    const borderClass = `${
+        topBorder ? "rounded-t-xl" : ""
+    } ${bottomBorder ? "rounded-b-xl" : ""}`;
+
+    return (
+        <div className={`border flex justify-between p-6 ${borderClass}`}>
+            <div>
+                <div className="text-xs font-semibold mb-1">{title}</div>
+                <AssetSelector selectedToken={selectedToken} onSelect={onSelect} />
+                {subtitle && <div className="text-slate-500 pt-1 text-sm">{subtitle}</div>}
+            </div>
+            <input
+                disabled={disabled}
+                onChange={(e) => onAmountChange?.(e.target.value)}
+                placeholder="0"
+                type="text"
+                className="bg-slate-50 p-6 outline-none text-4xl"
+                dir="rtl"
+                value={loading ? "Loading" : amount || ""}
+            />
+        </div>
+    );
+}
+
+function AssetSelector({ selectedToken, onSelect }: { selectedToken: TokenDetails; onSelect: (asset: TokenDetails) => void; }) {
+    return (
+        <select
+            onChange={(e) => {
+                const token = SUPPORTED_TOKENS.find(t => t.name === e.target.value);
+                if (token) onSelect(token);
+            }}
+            className="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 p-2.5 w-24"
+        >
+            {SUPPORTED_TOKENS.map(token => (
+                <option key={token.name} value={token.name}>
+                    {token.name}
+                </option>
+            ))}
         </select>
-    </div>
+    );
 }
 
 function SwapIcon() {

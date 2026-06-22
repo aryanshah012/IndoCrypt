@@ -1,4 +1,3 @@
-
 import { getServerSession } from "next-auth";
 import { ProfileCard } from "../components/ProfileCard";
 import db from "@/app/db";
@@ -7,33 +6,28 @@ import { authConfig } from "../lib/auth";
 async function getUserWallet() {
     const session = await getServerSession(authConfig);
 
-    const userWallet = await db.solWallet.findFirst({
-        where: {
-            userId: session?.user?.uid
-        },
-        select: {
-            publicKey: true
-        }
-    })
-
-    if (!userWallet) {
-        return {
-            error: "No solana wallet found associated to the user"
-        }
+    if (!session?.user?.uid) {
+        return { error: "Not authenticated" };
     }
-    
-    return {error: null, userWallet};
+
+    const wallet = await db.solWallet.findFirst({
+        where: { userId: session.user.uid },
+        select: { publicKey: true },
+    });
+
+    if (!wallet?.publicKey) {
+        return { error: "No Solana wallet found" };
+    }
+
+    return { error: null, publicKey: wallet.publicKey };
 }
 
 export default async function Dashboard() {
-    const userWallet = await getUserWallet();
+    const result = await getUserWallet();
 
-    if (userWallet.error || !userWallet.userWallet?.publicKey) {
-        return <>No solana wallet found</>
+    if (result.error) {
+        return <div className="p-4">Error: {result.error}</div>;
     }
 
-    return <div>
-
-        <ProfileCard publicKey={userWallet.userWallet?.publicKey} />
-    </div>
+    return <ProfileCard publicKey={result.publicKey!} />;
 }
